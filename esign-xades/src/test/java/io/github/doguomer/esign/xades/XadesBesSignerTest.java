@@ -28,7 +28,7 @@ class XadesBesSignerTest {
     @BeforeEach
     void setUp() throws Exception {
         token = new InMemorySigningToken();
-        signer = new XadesBesSigner(token, Clock.fixed(Instant.parse("2026-11-17T09:00:00Z"), ZoneOffset.UTC));
+        signer = new XadesBesSigner(token, Clock.fixed(Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS), ZoneOffset.UTC));
     }
 
     private static Document parse(byte[] xml) throws Exception {

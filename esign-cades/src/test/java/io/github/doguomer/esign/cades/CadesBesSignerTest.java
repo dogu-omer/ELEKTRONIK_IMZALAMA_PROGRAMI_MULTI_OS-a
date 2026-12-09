@@ -23,7 +23,7 @@ class CadesBesSignerTest {
     private static final byte[] CONTENT = "Örnek belge içeriği / sample document".getBytes(StandardCharsets.UTF_8);
     private InMemorySigningToken token;
     private CadesBesSigner signer;
-    private final Instant signingTime = Instant.parse("2026-11-17T09:00:00Z");
+    private final Instant signingTime = Instant.now().truncatedTo(java.time.temporal.ChronoUnit.SECONDS);
 
     @BeforeEach
     void setUp() throws Exception {

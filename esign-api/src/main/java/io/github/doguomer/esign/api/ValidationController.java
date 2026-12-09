@@ -1,5 +1,8 @@
 package io.github.doguomer.esign.api;
 
+import io.github.doguomer.esign.api.audit.AuditEvent;
+import io.github.doguomer.esign.api.audit.Auditor;
+import io.github.doguomer.esign.api.audit.Fingerprints;
 import io.github.doguomer.esign.core.TokenException;
 import io.github.doguomer.esign.dss.TrustSettings;
 import io.github.doguomer.esign.validation.SignatureResult;
@@ -26,10 +29,12 @@ class ValidationController {
 
     private final SignatureVerifier verifier;
     private final TrustSettings trust;
+    private final Auditor audit;
 
-    ValidationController(SignatureVerifier verifier, TrustSettings trust) {
+    ValidationController(SignatureVerifier verifier, TrustSettings trust, Auditor audit) {
         this.verifier = verifier;
         this.trust = trust;
+        this.audit = audit;
     }
 
     record Signature(String id, String verdict, String indication, String subIndication, String signedBy,
@@ -58,9 +63,20 @@ class ValidationController {
             @RequestPart(name = "original", required = false) MultipartFile original,
             @Parameter(description = "true: DSS ayrıntılı XML raporunu ekle")
             @RequestParam(name = "detailed", defaultValue = "false") boolean detailed) throws IOException, TokenException {
-        VerificationReport r = verifier.verify(file.getBytes(), SigningController.safeName(file.getOriginalFilename()),
-                original == null ? null : original.getBytes(),
-                original == null ? null : SigningController.safeName(original.getOriginalFilename()));
+        long t0 = audit.start();
+        byte[] content = file.getBytes();
+        String docSha = Fingerprints.sha256(content);
+        VerificationReport r;
+        try {
+            r = verifier.verify(content, SigningController.safeName(file.getOriginalFilename()),
+                    original == null ? null : original.getBytes(),
+                    original == null ? null : SigningController.safeName(original.getOriginalFilename()));
+        } catch (IOException | TokenException | RuntimeException e) {
+            audit.failure(AuditEvent.Operation.VALIDATE, t0, docSha, e);
+            throw e;
+        }
+        String fmt = r.signatures().isEmpty() ? "" : r.signatures().get(0).format();
+        audit.success(AuditEvent.Operation.VALIDATE, t0, fmt, r.overall().name(), docSha, "");
         return new ValidationResponse(r.overall().name(), r.overall().label(), !trust.anchors().isEmpty(),
                 r.signatures().stream().map(Signature::of).toList(), detailed ? r.detailedReportXml() : null);
     }

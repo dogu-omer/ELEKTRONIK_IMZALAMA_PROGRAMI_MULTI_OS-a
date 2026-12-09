@@ -1,24 +1,20 @@
-## esign v0.8.0 — Windows kurulum paketi ve imzalı sürüm dosyaları / Windows installer and signed release files
+## esign v0.9.0 — Denetim günlüğü / Audit log
 
 **TR**
-- **Windows 10/11 (x64) kurulum paketi** `esign-0.8.0-windows-x64.msi`: Java gerektirmez (gömülü JRE),
-  Başlat menüsünde ve masaüstünde **esign-gui** kısayolu, `esign` komutu sistem PATH'ine eklenir
-  (kaldırınca silinir).
-- AKİS `akisp11.dll` Windows'ta kendiliğinden aranır (`System32`, `Program Files\AKIS` …); gerekirse
-  `--lib`, `setx ESIGN_PKCS11_LIB …` veya arayüzdeki alanla ayarlanır. Arayüz son kullanılan yolu hatırlar.
-- **Tüm sürüm dosyaları** (.deb, .pkg, .msi, jar'lar, SHA256SUMS) Sigstore cosign ile anahtarsız imzalı
-  (`*.sigstore.json`) ve GitHub artifact attestation (derleme kökeni) ile yayımlanır. Doğrulama: README bölüm 16.
-- İş akışı Authenticode imzasına hazır: PFX veya Azure Artifact Signing sırları eklenince MSI imzalanır.
+- REST API artık her imza hazırlama, birleştirme, iptal ve doğrulama işlemini **zincirlenmiş** (SHA-256 karma
+  zinciri) bir denetim günlüğüne yazar; kayıt değiştirilirse `GET /api/v1/audit/verify` bunu gösterir.
+- **Kişisel veri tutulmaz** (KVKK 6698 m.4, GDPR m.5): ad, kimlik no, dosya adı, IP yok; yalnızca belgenin ve
+  imzacı sertifikasının SHA-256 parmak izi, işlem, sonuç, imza seviyesi ve süre.
+- Varsayılan bellekte; kalıcı kayıt için PostgreSQL: `ESIGN_AUDIT_DB_URL`, `ESIGN_AUDIT_DB_USER`,
+  `ESIGN_AUDIT_DB_PASSWORD`. Docker: `docker compose --profile audit up -d`.
+- Denetim uçları yalnızca `ESIGN_API_KEY` tanımlıysa açılır. Saklama süresi `ESIGN_AUDIT_RETENTION`
+  (varsayılan 365 gün).
 
 **EN**
-- Windows MSI with embedded JRE, Start-menu/desktop shortcut `esign-gui`, `esign` on PATH.
-- Automatic AKİS DLL discovery on Windows; override with `--lib` / `ESIGN_PKCS11_LIB`.
-- All release files are Sigstore-signed and carry GitHub build-provenance attestations.
+- Hash-chained, PII-free audit log for every API operation; in-memory or PostgreSQL.
+- New endpoints `/api/v1/audit` and `/api/v1/audit/verify` (require an API key to be configured).
+- Optional PostgreSQL 17 service via `docker compose --profile audit`.
 
-**Bilinen sınırlar / Known limits:** MSI şu an **Authenticode ile imzasızdır** (ücretli kod imzalama sertifikası
-yok); Windows SmartScreen "bilinmeyen yayıncı" uyarısı verebilir → *Ek bilgi → Yine de çalıştır* (README §15).
-Sigstore imzası SmartScreen/Gatekeeper tarafından tanınmaz. İmzager karşılıklı testleri ve gerçek Kamu SM/ESHS
-ortamında uçtan uca test yapılmadı; Windows'ta gerçek AKİS kartıyla deneme yapılmadı. macOS paketi notarize
-edilmemiştir. Yazılım herhangi bir kurum tarafından sertifikalandırılmamıştır.
-
-Bütünlük: `sha256sum -c SHA256SUMS.txt --ignore-missing` ve `cosign verify-blob …` (README §16).
+**Bilinen sınırlar / Known limits:** Zincirin sonundan kayıt silinmesi (kesme) karma zinciriyle ayırt edilemez;
+yedek veya WORM depolama önerilir. MSI hâlâ Authenticode ile imzasızdır. İmzager karşılıklı testleri ve
+kimlik doğrulamalı ESHS zaman damgası kullanıcı verisi beklemektedir.

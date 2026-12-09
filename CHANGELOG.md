@@ -1,5 +1,17 @@
 # Değişiklik günlüğü / Changelog
 
+## esign v0.9.0 — Denetim günlüğü
+
+- REST API her hazırlama, birleştirme, iptal ve doğrulama için **karma zincirli (SHA-256) denetim kaydı** yazar.
+  Kişisel veri yok (KVKK/GDPR): yalnızca belge ve imzacı sertifikasının SHA-256 parmak izi, işlem, sonuç,
+  biçim/seviye, süre, hata türü.
+- Bellekte (varsayılan) veya PostgreSQL'de (`ESIGN_AUDIT_DB_URL`, `_USER`, `_PASSWORD`); tablo kendiliğinden
+  oluşturulur, çok kopyalı yazımda advisory lock. `ESIGN_AUDIT_RETENTION` (365 gün) sonrası günlük temizlik.
+- Yeni uçlar: `GET /api/v1/audit` ve `GET /api/v1/audit/verify` (yalnızca API anahtarı tanımlıysa).
+- `docker compose --profile audit` ile isteğe bağlı PostgreSQL 17 hizmeti.
+- Testlerdeki sabit tarihler, gerçek zamandan üretilen test sertifikalarıyla çakışıp CI'ı bozuyordu; düzeltildi.
+- 120 test.
+
 ## esign v0.8.0 — Windows ve imzalı sürümler
 
 - Windows MSI (`packaging/windows/build-msi.ps1`, jpackage + WiX 3): gömülü JRE, `esign-gui` Başlat menüsü ve

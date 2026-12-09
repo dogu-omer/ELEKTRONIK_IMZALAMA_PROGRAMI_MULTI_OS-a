@@ -71,6 +71,22 @@ class ApiIntegrationTest {
                         .header(ApiKeyFilter.HEADER, KEY).contentType(MediaType.APPLICATION_JSON)
                         .content("{\"signatureValue\":\"" + value + "\"}"))
                 .andExpect(status().isNotFound());
+
+        // Denetim: PREPARE/COMPLETE/VALIDATE kaydı var, kişisel veri (dosya adı, kişi adı) yok, zincir sağlam.
+        String audit = mvc.perform(get("/api/v1/audit").param("limit", "500").header(ApiKeyFilter.HEADER, KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[?(@.operation == 'PREPARE' && @.outcome == 'SUCCESS')]", not(empty())))
+                .andExpect(jsonPath("$[?(@.operation == 'COMPLETE' && @.outcome == 'SUCCESS')]", not(empty())))
+                .andExpect(jsonPath("$[?(@.operation == 'COMPLETE' && @.outcome == 'FAILURE')]", not(empty())))
+                .andExpect(jsonPath("$[?(@.operation == 'VALIDATE' && @.level == 'INDETERMINATE')]", not(empty())))
+                .andReturn().getResponse().getContentAsString();
+        assertFalse(audit.contains("belge"), audit);
+        assertFalse(audit.contains("TEST"), audit);
+        mvc.perform(get("/api/v1/audit/verify").header(ApiKeyFilter.HEADER, KEY))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.intact").value(true))
+                .andExpect(jsonPath("$.backend").value("memory"));
+        mvc.perform(get("/api/v1/audit")).andExpect(status().isUnauthorized());
     }
 
     @Test

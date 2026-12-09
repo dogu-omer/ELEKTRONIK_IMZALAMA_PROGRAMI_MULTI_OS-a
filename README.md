@@ -12,7 +12,7 @@ damgası** ile BES veya T profilinde imza atar. İmza motoru olarak Avrupa Komis
 with a PKCS#11 smart card or USB token (e.g. Turkish AKİS cards), with optional **RFC 3161
 timestamping** (BES, T, LT, LTA profiles) and **validates** signatures (ETSI EN 319 102-1, OCSP/CRL). Built on the European Commission's [EU DSS](https://github.com/esig/dss).
 
-> ⚠️ **Durum / Status: v0.8.0 — Faz 6 / 7 sürüyor.** İmza üretimi, doğrulama, OCSP/CRL, LT/LTA, görünür PDF imzası, REST API, Docker, masaüstü arayüzü ve Windows kurulum paketi hazırdır;
+> ⚠️ **Durum / Status: v0.9.0 — Faz 6 / 7 sürüyor.** İmza üretimi, doğrulama, OCSP/CRL, LT/LTA, görünür PDF imzası, REST API, Docker, masaüstü arayüzü ve Windows kurulum paketi hazırdır;
 > **İmzager karşılıklı testleri ve gerçek ESHS/Kamu SM ortamında uçtan uca test henüz yapılmadı.** Bu yazılım
 > BTK veya TÜBİTAK tarafından onaylanmış değildir. / Signing, validation, revocation checks and LT/LTA
 > work; İmzager interoperability and end-to-end tests against real Turkish CAs/TSAs are not done yet.
@@ -372,6 +372,8 @@ ESIGN_API_KEY=... esign sign --in sozlesme.pdf --server http://localhost:8080 [-
 | `POST /api/v1/signatures/{id}/complete` | JSON `{"signatureValue":"<Base64>"}` → imzalı dosya (`X-Signature-Level` başlığı) |
 | `DELETE /api/v1/signatures/{id}` | Hazırlanmış imzayı iptal et |
 | `POST /api/v1/validations` | multipart: `file`, isteğe bağlı `original` (ayrık .p7s); `detailed=true` XML rapor ekler |
+| `GET /api/v1/audit?limit=50` | Son denetim kayıtları (yalnızca `ESIGN_API_KEY` tanımlıysa) |
+| `GET /api/v1/audit/verify` | Karma zincirini doğrular: `intact`, ilk bozuk `brokenAtSeq` |
 | `GET /v3/api-docs`, `/swagger-ui.html` | OpenAPI 3.1 belgesi ve deneme arayüzü |
 | `GET /actuator/health` | Sağlık denetimi (liveness/readiness) |
 
@@ -384,21 +386,48 @@ Ayarlar yalnızca ortam değişkenleriyle verilir (sırlar depoya girmez) / conf
 | `ESIGN_TRUST_DIR` | boş | Güvenilir kökler (doğrulama ve LT/LTA için) |
 | `ESIGN_OFFLINE` | `false` | `true`: OCSP/CRL/AIA sorgusu yok |
 | `ESIGN_SESSION_TTL` / `ESIGN_MAX_SESSIONS` | `10m` / `200` | Bekleyen imza süresi ve üst sınırı |
+| `ESIGN_AUDIT_DB_URL` / `_USER` / `_PASSWORD` | boş | Doluysa denetim günlüğü PostgreSQL'e yazılır (ör. `jdbc:postgresql://audit-db:5432/esign`) |
+| `ESIGN_AUDIT_RETENTION` | `365d` | Bu süreden eski denetim kayıtları günde bir silinir |
+| `ESIGN_AUDIT_MEMORY_CAPACITY` | `10000` | Veritabanı yokken bellekte tutulan en fazla kayıt |
 
-Veritabanı gerekmez: API durumsuzdur; bekleyen imzalar yalnızca bellekte ve kısa süre tutulur, belgeler diske
+Veritabanı gerekmez (denetim günlüğü için isteğe bağlıdır): bekleyen imzalar yalnızca bellekte ve kısa süre tutulur, belgeler diske
 yazılmaz. Dosya sınırı 25 MB. İnternete açarken önüne TLS sonlandıran bir ters vekil (nginx, Caddy) koyun ve
 `ESIGN_API_KEY` tanımlayın. *No database needed. Put a TLS reverse proxy in front and set an API key before
 exposing it.* PAdES görünür imza kutusu şimdilik yalnızca CLI'dadır.
 
+
+### Denetim günlüğü / Audit log
+
+Her hazırlama, birleştirme, iptal ve doğrulama bir denetim kaydı üretir. Kayıtlar **kişisel veri içermez**
+(KVKK 6698 m.4 ölçülülük, GDPR Art. 5(1)(c) veri en aza indirme): ad, T.C. kimlik no, dosya adı, IP adresi
+yazılmaz; yalnızca belgenin ve imzacı sertifikasının **SHA-256 parmak izi**, işlem, sonuç, biçim/seviye, süre ve
+hata türü tutulur. Bir belgenin imzalanıp imzalanmadığı, elinizdeki dosyanın özeti hesaplanarak eşleştirilir.
+
+Kayıtlar **karma zinciriyle** bağlıdır (her kaydın özeti bir öncekini içerir; ISO/IEC 27001 A.8.15 günlükleme).
+Bir kayıt değiştirilir, silinir veya araya eklenirse `GET /api/v1/audit/verify` `intact=false` ve ilk bozuk
+sırayı döndürür. Sınır: zincirin **sonundan** kayıt silinmesi (kesme) ve saklama süresi dolan başlangıç
+kayıtlarının silinmesi bu yöntemle ayırt edilemez; bunun için veritabanı yedeği/WORM depolama kullanın.
+
+- `ESIGN_AUDIT_DB_URL` boşsa kayıtlar bellekte tutulur (yeniden başlatmada silinir).
+- PostgreSQL verilirse tablo (`esign_audit`) kendiliğinden oluşturulur; birden çok API kopyası aynı tabloya
+  `pg_advisory_xact_lock` ile sırayla yazar. Parola yalnızca ortam değişkeniyle verilir.
+- Denetim uçları ancak `ESIGN_API_KEY` tanımlıysa açılır (aksi hâlde 403).
+
+*Every API operation writes a hash-chained audit record holding only SHA-256 fingerprints (no names, file names
+or IPs). In-memory by default, PostgreSQL when `ESIGN_AUDIT_DB_URL` is set. Tampering is detected by
+`/api/v1/audit/verify`; truncation at the tail is not, so keep backups.*
+
 ## 13. Docker
 
 API, kök olmayan kullanıcıyla, salt okunur dosya sisteminde ve tüm Linux yetkileri düşürülmüş olarak çalışır.
-PostgreSQL gerekmez (API durumsuzdur). *Runs as non-root, read-only root FS, all capabilities dropped; no
-database required.*
+PostgreSQL yalnızca kalıcı denetim günlüğü için ve isteğe bağlıdır (`--profile audit`). *Runs as non-root,
+read-only root FS, all capabilities dropped; PostgreSQL is optional (audit log only).*
 
 ```bash
 cp .env.example .env            # ESIGN_API_KEY=$(openssl rand -base64 32) gibi değerleri girin; .env git'e girmez
 docker compose up -d            # yalnızca 127.0.0.1:8080'de dinler
+# Kalıcı denetim günlüğü: .env'de ESIGN_AUDIT_DB_PASSWORD ve ESIGN_AUDIT_DB_URL=jdbc:postgresql://audit-db:5432/esign
+docker compose --profile audit up -d
 curl http://localhost:8080/actuator/health
 
 # Hazır görüntü (her sürümde) / prebuilt image on each release
@@ -519,7 +548,7 @@ Rekor) and has a GitHub build-provenance attestation. These do not replace Authe
 
 ```bash
 # 1) cosign ile / with cosign (https://docs.sigstore.dev/cosign/system_config/installation/)
-F=esign-0.8.0-windows-x64.msi
+F=esign-0.9.0-windows-x64.msi
 cosign verify-blob --bundle "$F.sigstore.json" \
   --certificate-identity-regexp '^https://github.com/dogu-omer/ELEKTRONIK_IMZALAMA_PROGRAMI_MULTI_OS-a/\.github/workflows/release\.yml@' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com "$F"
@@ -532,7 +561,7 @@ cosign verify-blob --bundle SHA256SUMS.txt.sigstore.json \
 sha256sum -c SHA256SUMS.txt --ignore-missing
 
 # 2) GitHub CLI ile / with the GitHub CLI
-gh attestation verify esign-0.8.0-windows-x64.msi -R dogu-omer/ELEKTRONIK_IMZALAMA_PROGRAMI_MULTI_OS-a
+gh attestation verify esign-0.9.0-windows-x64.msi -R dogu-omer/ELEKTRONIK_IMZALAMA_PROGRAMI_MULTI_OS-a
 ```
 
-Windows PowerShell'de özet / checksum on Windows: `Get-FileHash .\esign-0.8.0-windows-x64.msi -Algorithm SHA256`
+Windows PowerShell'de özet / checksum on Windows: `Get-FileHash .\esign-0.9.0-windows-x64.msi -Algorithm SHA256`
