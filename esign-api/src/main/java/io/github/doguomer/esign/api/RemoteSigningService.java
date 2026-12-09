@@ -70,7 +70,8 @@ public final class RemoteSigningService {
     public record Prepared(String id, byte[] dataToSign, byte[] digest, String signatureAlgorithm,
             String format, String level, Instant expiresAt) {}
 
-    public record Signed(byte[] content, String fileName, String mediaType, String level) {}
+    /** @param signer imzacı sertifikası (denetim kaydında yalnızca SHA-256 parmak izi kullanılır) */
+    public record Signed(byte[] content, String fileName, String mediaType, String level, X509Certificate signer) {}
 
     private record Session(DocumentSignatureService<AbstractSignatureParameters<?>, ?> service,
             DSSDocument document, AbstractSignatureParameters<?> params, ToBeSigned toBeSigned,
@@ -162,7 +163,7 @@ public final class RemoteSigningService {
         }
         try (var out = new ByteArrayOutputStream()) {
             signed.writeTo(out);
-            return new Signed(out.toByteArray(), s.outputName(), s.mediaType(), s.level());
+            return new Signed(out.toByteArray(), s.outputName(), s.mediaType(), s.level(), s.signer());
         } catch (IOException e) {
             throw new TokenException("İmzalı belge yazılamadı", e);
         }

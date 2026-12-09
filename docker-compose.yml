@@ -2,6 +2,9 @@
 # Belgeler: http://localhost:8080/swagger-ui.html   Sağlık / health: /actuator/health
 # Ayarlar .env dosyasından okunur (.env.example'a bakın; .env git'e girmez).
 # Veritabanı gerekmez: API durumsuzdur, bekleyen imzalar bellekte ESIGN_SESSION_TTL kadar tutulur.
+# Kalıcı denetim günlüğü (isteğe bağlı) / optional persistent audit log (PostgreSQL):
+#   .env içinde ESIGN_AUDIT_DB_PASSWORD ve ESIGN_AUDIT_DB_URL=jdbc:postgresql://audit-db:5432/esign yazın, sonra
+#   docker compose --profile audit up -d
 services:
   esign-api:
     build: .
@@ -15,6 +18,10 @@ services:
       ESIGN_API_KEY: ${ESIGN_API_KEY:-}
       ESIGN_SESSION_TTL: ${ESIGN_SESSION_TTL:-10m}
       ESIGN_MAX_SESSIONS: ${ESIGN_MAX_SESSIONS:-200}
+      ESIGN_AUDIT_DB_URL: ${ESIGN_AUDIT_DB_URL:-}
+      ESIGN_AUDIT_DB_USER: ${ESIGN_AUDIT_DB_USER:-esign}
+      ESIGN_AUDIT_DB_PASSWORD: ${ESIGN_AUDIT_DB_PASSWORD:-}
+      ESIGN_AUDIT_RETENTION: ${ESIGN_AUDIT_RETENTION:-365d}
     volumes:
       - ${ESIGN_TRUST_HOST_DIR:-./trust}:/trust:ro
     read_only: true
@@ -24,3 +31,24 @@ services:
       - no-new-privileges:true
     cap_drop: [ALL]
     restart: unless-stopped
+
+  # Yalnızca --profile audit ile başlar; parola .env'den gelir (boşsa PostgreSQL başlamaz).
+  audit-db:
+    image: postgres:17-alpine
+    profiles: [audit]
+    environment:
+      POSTGRES_DB: esign
+      POSTGRES_USER: ${ESIGN_AUDIT_DB_USER:-esign}
+      POSTGRES_PASSWORD: ${ESIGN_AUDIT_DB_PASSWORD:-}
+    volumes:
+      - esign-audit:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U esign -d esign"]
+      interval: 10s
+      retries: 5
+    security_opt:
+      - no-new-privileges:true
+    restart: unless-stopped
+
+volumes:
+  esign-audit:

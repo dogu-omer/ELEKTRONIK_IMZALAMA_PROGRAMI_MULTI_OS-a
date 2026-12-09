@@ -1,5 +1,8 @@
 package io.github.doguomer.esign.api;
 
+import io.github.doguomer.esign.api.audit.AuditEvent;
+import io.github.doguomer.esign.api.audit.Auditor;
+import io.github.doguomer.esign.api.audit.Fingerprints;
 import io.github.doguomer.esign.core.TokenException;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -27,9 +30,11 @@ import org.springframework.web.multipart.MultipartFile;
 class SigningController {
 
     private final RemoteSigningService service;
+    private final Auditor audit;
 
-    SigningController(RemoteSigningService service) {
+    SigningController(RemoteSigningService service, Auditor audit) {
         this.service = service;
+        this.audit = audit;
     }
 
     /** Hazırlık yanıtı; baytlar Base64. */
@@ -52,9 +57,22 @@ class SigningController {
             @Parameter(description = "CAdES ayrık (.p7s)") @RequestParam(name = "detached", defaultValue = "false") boolean detached,
             @Parameter(description = "PAdES imza nedeni") @RequestParam(name = "reason", required = false) String reason)
             throws IOException, TokenException {
-        var p = service.prepare(new RemoteSigningService.PrepareRequest(file.getBytes(),
-                safeName(file.getOriginalFilename()), Certificates.parse(certificate.getBytes()),
-                DocumentFormat.parse(format), detached, ApiConfig.profile(level), reason));
+        long t0 = audit.start();
+        byte[] content = file.getBytes();
+        String docSha = Fingerprints.sha256(content);
+        RemoteSigningService.Prepared p;
+        String signerSha;
+        try {
+            var chain = Certificates.parse(certificate.getBytes());
+            signerSha = chain.isEmpty() ? "" : Fingerprints.of(chain.get(0));
+            p = service.prepare(new RemoteSigningService.PrepareRequest(content,
+                    safeName(file.getOriginalFilename()), chain,
+                    DocumentFormat.parse(format), detached, ApiConfig.profile(level), reason));
+        } catch (IOException | TokenException | RuntimeException e) {
+            audit.failure(AuditEvent.Operation.PREPARE, t0, docSha, e);
+            throw e;
+        }
+        audit.success(AuditEvent.Operation.PREPARE, t0, p.format(), p.level(), docSha, signerSha);
         var b64 = Base64.getEncoder();
         return new PrepareResponse(p.id(), b64.encodeToString(p.dataToSign()), b64.encodeToString(p.digest()),
                 p.signatureAlgorithm(), p.format(), p.level(), p.expiresAt());
@@ -73,7 +91,16 @@ class SigningController {
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("signatureValue Base64 olmalı");
         }
-        var s = service.complete(id, value);
+        long t0 = audit.start();
+        RemoteSigningService.Signed s;
+        try {
+            s = service.complete(id, value);
+        } catch (TokenException | RuntimeException e) {
+            audit.failure(AuditEvent.Operation.COMPLETE, t0, "", e);
+            throw e;
+        }
+        audit.success(AuditEvent.Operation.COMPLETE, t0, formatOf(s.mediaType()), s.level(),
+                Fingerprints.sha256(s.content()), s.signer() == null ? "" : Fingerprints.of(s.signer()));
         return ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(s.mediaType()))
                 .header(HttpHeaders.CONTENT_DISPOSITION,
@@ -86,7 +113,23 @@ class SigningController {
     @Operation(summary = "Hazırlanmış imzayı iptal et / Cancel")
     @DeleteMapping("/{id}")
     ResponseEntity<Void> cancel(@PathVariable("id") String id) {
-        return service.cancel(id) ? ResponseEntity.noContent().build() : ResponseEntity.notFound().build();
+        long t0 = audit.start();
+        if (service.cancel(id)) {
+            audit.success(AuditEvent.Operation.CANCEL, t0, "", "", "", "");
+            return ResponseEntity.noContent().build();
+        }
+        return ResponseEntity.notFound().build();
+    }
+
+    /** Medya türünden kaba biçim etiketi (denetim için). */
+    static String formatOf(String mediaType) {
+        if (mediaType == null) {
+            return "";
+        }
+        if (mediaType.contains("pdf")) {
+            return "PAdES";
+        }
+        return mediaType.contains("xml") ? "XAdES" : "CAdES";
     }
 
     /** Yol bileşenlerini atar; yalnızca dosya adı kalır. */

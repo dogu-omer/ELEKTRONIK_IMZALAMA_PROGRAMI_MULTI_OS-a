@@ -23,7 +23,7 @@ public record EsignProperties(String tsaUrl, String trustDir, boolean offline, S
         maxSessions = maxSessions == null ? 200 : maxSessions;
     }
 
-    boolean hasApiKey() {
+    public boolean hasApiKey() {
         return apiKey != null && !apiKey.isBlank();
     }
 }

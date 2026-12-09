@@ -118,7 +118,8 @@ class RemoteSigningServiceTest {
 
     @Test
     void sessionExpires() throws Exception {
-        var now = new AtomicReference<>(Instant.parse("2026-11-17T10:00:00Z"));
+        // Gerçek zamana bağlı: test sertifikası "şimdi"den itibaren geçerli, sabit tarih zamanla bozulur.
+        var now = new AtomicReference<>(Instant.now());
         Clock clock = new Clock() {
             @Override public ZoneOffset getZone() { return ZoneOffset.UTC; }
             @Override public Clock withZone(java.time.ZoneId z) { return this; }
